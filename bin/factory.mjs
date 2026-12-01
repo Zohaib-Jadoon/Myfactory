@@ -52,6 +52,21 @@ import {
 } from '../src/skills-engine.mjs';
 import { adviseDeployment, generateDeploymentPlan } from '../src/deployment-advisor.mjs';
 import { updateFactory, syncProject } from '../src/updater.mjs';
+import {
+  DEFAULT_REGISTRY_PATH,
+  DEFAULT_RUNNERS_ROOT,
+  checkOrUpdateRunnerPackage,
+  cleanupRunners,
+  diagnoseFailedJobs,
+  discoverRepos,
+  getRunnerStatus,
+  inspectRunnerLogs,
+  manageRunnersAction,
+  onboardRepo,
+  processWorkflowFile,
+  registerAndInstallRunner,
+  removeRunner
+} from '../src/runners.mjs';
 
 export const VERSION = '1.0.0';
 export const PSTACK_REPO = 'https://github.com/backnotprop/pstack.git';
@@ -835,6 +850,7 @@ Usage:
   factory profile <show|set> [project] [name]
   factory deploy <advise|plan> [project] [--target ...]
   factory context <inspect|benchmark> [project] [--request "..."]
+  factory runners <discover|register|install|status|start|stop|restart|validate|migrate|update|logs|diagnose|cleanup|remove|onboard> ...
 
 No automatic push, merge or deployment commands.
 `;
@@ -853,7 +869,7 @@ function firstPos(args, idx = 0) {
   const pos = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i].startsWith('--')) {
-      if (i + 1 < args.length && !args[i + 1].startsWith('--') && !['dry-run', 'factory-only', 'skip-external', 'offline', 'yes', 'check', 'rollback', 'force', 'skills', 'no-skills', 'approve', 'global', 'overwrite', 'explicit', 'from-feedback', 'retry', 'load-references', 'include-candidates', 'promote'].includes(args[i].slice(2))) {
+      if (i + 1 < args.length && !args[i + 1].startsWith('--') && !['dry-run', 'factory-only', 'skip-external', 'offline', 'yes', 'check', 'rollback', 'force', 'skills', 'no-skills', 'approve', 'global', 'overwrite', 'explicit', 'from-feedback', 'retry', 'load-references', 'include-candidates', 'promote', 'confirm', 'allow-preserved', 'force-public', 'public', 'write', 'migrate', 'no-github'].includes(args[i].slice(2))) {
         i += 1;
       }
       continue;
@@ -1205,6 +1221,75 @@ if (executed) {
             }
           } finally {
             gDb.close();
+          }
+          break;
+        }
+
+        case 'runners': {
+          const sub = firstPos(args, 0) || 'status';
+          const registryPath = arg(args, 'registry') || DEFAULT_REGISTRY_PATH;
+          const rootDir = arg(args, 'root') || DEFAULT_RUNNERS_ROOT;
+          const repoName = arg(args, 'repo') || firstPos(args, 1);
+          const owner = arg(args, 'owner') || 'Zohaib-Jadoon';
+
+          if (sub === 'discover') {
+            output = discoverRepos({ owner: arg(args, 'owner') });
+          } else if (sub === 'register' || sub === 'install') {
+            output = registerAndInstallRunner({
+              owner,
+              repo: repoName,
+              os: arg(args, 'os') || 'windows',
+              runnerName: arg(args, 'name'),
+              labels: (arg(args, 'labels') || 'local-ci').split(',').map(s => s.trim()).filter(Boolean),
+              rootDir,
+              registryPath,
+              mode: arg(args, 'mode') || 'service'
+            });
+          } else if (sub === 'status') {
+            output = getRunnerStatus({ registryPath, repo: arg(args, 'repo') || firstPos(args, 1), checkGitHub: !hasFlag(args, 'no-github') });
+          } else if (['start', 'stop', 'restart'].includes(sub)) {
+            output = manageRunnersAction(sub, { registryPath, repo: arg(args, 'repo') || firstPos(args, 1) });
+          } else if (sub === 'validate') {
+            const file = arg(args, 'file') || firstPos(args, 1);
+            must(file, 'Usage: factory runners validate --file <workflow.yml>');
+            output = processWorkflowFile(file, { mode: 'validate', isPublic: hasFlag(args, 'public') });
+          } else if (sub === 'migrate') {
+            const file = arg(args, 'file') || firstPos(args, 1);
+            must(file, 'Usage: factory runners migrate --file <workflow.yml> [--os windows|linux] [--write]');
+            output = processWorkflowFile(file, {
+              mode: 'migrate',
+              targetOs: arg(args, 'os') || 'windows',
+              isPublic: hasFlag(args, 'public'),
+              forcePublic: hasFlag(args, 'force-public'),
+              write: hasFlag(args, 'write')
+            });
+          } else if (sub === 'update') {
+            output = checkOrUpdateRunnerPackage({ rootDir, registryPath });
+          } else if (sub === 'logs') {
+            output = inspectRunnerLogs({ registryPath, repo: arg(args, 'repo') || firstPos(args, 1), lines: Number(arg(args, 'lines') || 25) });
+          } else if (sub === 'diagnose') {
+            output = diagnoseFailedJobs({ owner, repo: arg(args, 'repo') || firstPos(args, 1), registryPath, limit: Number(arg(args, 'limit') || 5) });
+          } else if (sub === 'cleanup') {
+            output = cleanupRunners({ rootDir, maxAgeDays: Number(arg(args, 'days') || 14), dryRun: hasFlag(args, 'dry-run') });
+          } else if (sub === 'remove') {
+            const name = arg(args, 'name') || firstPos(args, 1);
+            output = removeRunner({
+              name,
+              registryPath,
+              confirm: hasFlag(args, 'confirm'),
+              allowPreserved: hasFlag(args, 'allow-preserved')
+            });
+          } else if (sub === 'onboard') {
+            output = onboardRepo({
+              owner,
+              repo: repoName,
+              os: arg(args, 'os') || 'windows',
+              projectPath: arg(args, 'project'),
+              migrate: hasFlag(args, 'migrate'),
+              registryPath
+            });
+          } else {
+            throw new Error(`Unknown runners subcommand: ${sub}`);
           }
           break;
         }
