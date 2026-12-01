@@ -34,7 +34,7 @@ export function loadRunnerRegistry(registryPath = DEFAULT_REGISTRY_PATH) {
       runners: []
     };
   }
-  return JSON.parse(readFileSync(registryPath, 'utf8'));
+  return JSON.parse(readFileSync(registryPath, 'utf8').replace(/^\uFEFF/, ''));
 }
 
 /** Persist the centralized runner registry JSON safely. */
@@ -392,8 +392,8 @@ export function registerAndInstallRunner({
       `npm_config_cache=${npmCache}`,
       'DOTNET_CLI_TELEMETRY_OPTOUT=1',
       'NEXT_TELEMETRY_DISABLED=1',
-      `ACTIONS_RUNNER_HOOK_JOB_STARTED=${join(rootDir, 'management', 'job-gate-start.ps1')}`,
-      `ACTIONS_RUNNER_HOOK_JOB_COMPLETED=${join(rootDir, 'management', 'job-gate-complete.ps1')}`
+      `ACTIONS_RUNNER_HOOK_JOB_STARTED=${join(rootDir, 'management', 'job-gate-start.js')}`,
+      `ACTIONS_RUNNER_HOOK_JOB_COMPLETED=${join(rootDir, 'management', 'job-gate-complete.js')}`
     ].join('\r\n') + '\r\n';
     writeFileSync(join(installDir, '.env'), envText, 'ascii');
 
